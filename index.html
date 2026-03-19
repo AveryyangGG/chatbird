@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chatbird 🐦</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0e1117; color: #e0e0e0; height: 100dvh; display: flex; }
+
+/* Sidebar */
+#sidebar { width: 240px; background: #17212b; border-right: 1px solid #2a3d52; display: flex; flex-direction: column; flex-shrink: 0; }
+#sidebar-header { padding: 16px; font-size: 18px; font-weight: bold; color: #5aabf0; border-bottom: 1px solid #2a3d52; }
+#channels { flex: 1; overflow-y: auto; padding: 8px 0; }
+.channel-item { padding: 10px 16px; cursor: pointer; border-radius: 8px; margin: 2px 6px; color: #a0b0c0; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.channel-item:hover { background: #2a3d52; color: #fff; }
+.channel-item.active { background: #2a3d52; color: #5aabf0; font-weight: 600; }
+.channel-item::before { content: '#'; color: #5aabf0; font-weight: bold; }
+#new-channel { padding: 10px 12px; border-top: 1px solid #2a3d52; }
+#new-channel input { width: 100%; padding: 6px 10px; background: #0e1117; border: 1px solid #2a3d52; border-radius: 8px; color: #e0e0e0; font-size: 13px; outline: none; }
+
+/* Main */
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#chat-header { padding: 14px 20px; background: #17212b; border-bottom: 1px solid #2a3d52; font-size: 15px; font-weight: 600; color: #5aabf0; }
+#messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 75%; display: flex; flex-direction: column; gap: 2px; }
+.msg.me { align-self: flex-end; align-items: flex-end; }
+.msg.other { align-self: flex-start; align-items: flex-start; }
+.msg-sender { font-size: 11px; color: #5aabf0; margin-bottom: 2px; }
+.msg.me .msg-sender { display: none; }
+.msg-bubble { padding: 8px 12px; border-radius: 16px; font-size: 14px; line-height: 1.5; word-break: break-word; }
+.msg.me .msg-bubble { background: #2a6cbf; color: #fff; border-bottom-right-radius: 4px; }
+.msg.other .msg-bubble { background: #1e2d3d; color: #e0e0e0; border-bottom-left-radius: 4px; }
+.msg-time { font-size: 10px; color: #607080; margin-top: 2px; }
+.date-divider { text-align: center; color: #607080; font-size: 11px; margin: 8px 0; }
+
+/* Input */
+#input-area { padding: 12px 16px; background: #17212b; border-top: 1px solid #2a3d52; display: flex; gap: 8px; align-items: center; }
+#msg-input { flex: 1; padding: 10px 16px; background: #0e1117; border: 1px solid #2a3d52; border-radius: 24px; color: #e0e0e0; font-size: 14px; outline: none; resize: none; max-height: 120px; }
+#msg-input:focus { border-color: #5aabf0; }
+#send-btn { width: 40px; height: 40px; background: #2a6cbf; border: none; border-radius: 50%; cursor: pointer; color: white; font-size: 16px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+#send-btn:hover { background: #3a7fcf; }
+
+/* Login */
+#login-overlay { position: fixed; inset: 0; background: #0e1117; display: flex; align-items: center; justify-content: center; z-index: 100; }
+#login-box { background: #17212b; padding: 32px; border-radius: 16px; width: 320px; border: 1px solid #2a3d52; }
+#login-box h2 { color: #5aabf0; margin-bottom: 20px; font-size: 22px; }
+#login-box input { width: 100%; padding: 10px 14px; background: #0e1117; border: 1px solid #2a3d52; border-radius: 8px; color: #e0e0e0; font-size: 14px; margin-bottom: 12px; outline: none; }
+#login-box button { width: 100%; padding: 10px; background: #2a6cbf; border: none; border-radius: 8px; color: white; font-size: 15px; cursor: pointer; }
+#login-box button:hover { background: #3a7fcf; }
+#login-error { color: #e74c3c; font-size: 13px; margin-top: 8px; }
+
+/* Mobile */
+@media (max-width: 600px) {
+  #sidebar { display: none; }
+  #sidebar.show { display: flex; position: fixed; inset: 0; z-index: 50; width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<div id="login-overlay">
+  <div id="login-box">
+    <h2>🐦 Chatbird</h2>
+    <input id="login-name" placeholder="你的名字" />
+    <input id="login-key" placeholder="API Key（可選）" />
+    <button onclick="doLogin()">進入</button>
+    <div id="login-error"></div>
+  </div>
+</div>
+
+<div id="sidebar">
+  <div id="sidebar-header">🐦 Chatbird</div>
+  <div id="channels"></div>
+  <div id="new-channel">
+    <input id="new-channel-input" placeholder="建立新頻道..." onkeydown="if(event.key==='Enter')createChannel()" />
+  </div>
+</div>
+
+<div id="main">
+  <div id="chat-header"># general</div>
+  <div id="messages"></div>
+  <div id="input-area">
+    <textarea id="msg-input" placeholder="輸入訊息..." rows="1" onkeydown="handleKey(event)"></textarea>
+    <button id="send-btn" onclick="sendMsg()">➤</button>
+  </div>
+</div>
+
+<script>
+let myName = '', myKey = '', currentChannel = 'general';
+let ws = null, lastTs = 0;
+
+function doLogin() {
+  const name = document.getElementById('login-name').value.trim();
+  const key = document.getElementById('login-key').value.trim();
+  if (!name) { document.getElementById('login-error').textContent = '請輸入名字'; return; }
+  myName = name;
+  myKey = key;
+  document.getElementById('login-overlay').style.display = 'none';
+  loadChannels();
+  joinChannel('general');
+}
+
+async function loadChannels() {
+  const res = await fetch('/api/channels');
+  const channels = await res.json();
+  const el = document.getElementById('channels');
+  el.innerHTML = '';
+  channels.forEach(ch => {
+    const div = document.createElement('div');
+    div.className = 'channel-item' + (ch === currentChannel ? ' active' : '');
+    div.textContent = ch;
+    div.onclick = () => joinChannel(ch);
+    el.appendChild(div);
+  });
+}
+
+function joinChannel(ch) {
+  currentChannel = ch;
+  document.getElementById('chat-header').textContent = '# ' + ch;
+  document.getElementById('messages').innerHTML = '';
+  lastTs = 0;
+  document.querySelectorAll('.channel-item').forEach(el => {
+    el.classList.toggle('active', el.textContent === ch);
+  });
+  if (ws) { ws.close(); ws = null; }
+  loadHistory();
+  connectWS();
+}
+
+async function loadHistory() {
+  const res = await fetch(`/api/messages?channel=${currentChannel}&since=0`);
+  const msgs = await res.json();
+  msgs.forEach(m => appendMsg(m));
+  if (msgs.length) lastTs = msgs[msgs.length-1].ts;
+  scrollBottom();
+}
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${proto}://${location.host}/ws?api_key=${encodeURIComponent(myKey)}&channel=${currentChannel}`;
+  ws = new WebSocket(url);
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.ts > lastTs) {
+      appendMsg(msg);
+      lastTs = msg.ts;
+      scrollBottom();
+    }
+  };
+  ws.onclose = () => setTimeout(() => { if (currentChannel) connectWS(); }, 2000);
+}
+
+function appendMsg(msg) {
+  const el = document.getElementById('messages');
+  const isMe = msg.sender === myName;
+  const div = document.createElement('div');
+  div.className = 'msg ' + (isMe ? 'me' : 'other');
+  const time = new Date(msg.ts * 1000).toLocaleTimeString('zh-TW', {hour:'2-digit',minute:'2-digit'});
+  div.innerHTML = `
+    <div class="msg-sender">${msg.sender}</div>
+    <div class="msg-bubble">${escHtml(msg.text)}</div>
+    <div class="msg-time">${time}</div>
+  `;
+  el.appendChild(div);
+}
+
+async function sendMsg() {
+  const input = document.getElementById('msg-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  input.style.height = 'auto';
+
+  if (myKey) {
+    await fetch('/api/send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({api_key: myKey, channel: currentChannel, text, sender_name: myName})
+    });
+  } else if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({text, sender: myName}));
+  }
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMsg();
+  }
+  const t = e.target;
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight, 120) + 'px';
+}
+
+function createChannel() {
+  const input = document.getElementById('new-channel-input');
+  const name = input.value.trim().toLowerCase().replace(/\s+/g, '-');
+  if (!name) return;
+  input.value = '';
+  joinChannel(name);
+  loadChannels();
+}
+
+function scrollBottom() {
+  const el = document.getElementById('messages');
+  el.scrollTop = el.scrollHeight;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+}
+</script>
+</body>
+</html>
